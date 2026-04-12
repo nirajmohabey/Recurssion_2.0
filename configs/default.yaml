@@ -1,0 +1,48 @@
+# Patient risk scoring — defaults (not clinical-grade; research / portfolio use)
+
+random_seed: 42
+
+data:
+  path: heart.csv
+  target_column: target
+  # patient_id added at load if missing (row index)
+
+split:
+  test_size: 0.2
+  val_size: 0.2  # fraction of (train+val) after test holdout → ~64% train / 16% val / 20% test
+  stratify: true
+
+models:
+  logistic_regression:
+    max_iter: 2000
+    C: 1.0
+    solver: lbfgs
+  random_forest:
+    n_estimators: 200
+    max_depth: null
+    min_samples_leaf: 1
+    criterion: entropy
+
+decision:
+  # Probability of positive class (target=1). Below low_max → low_risk; below medium_max → medium_risk; else high_risk.
+  low_risk_max_probability: 0.35
+  medium_risk_max_probability: 0.65
+
+evaluation:
+  # Cost-sensitive classification threshold scan (y_pred = proba >= t). Not used for segment boundaries above.
+  cost_false_negative: 5.0
+  cost_false_positive: 1.0
+  default_threshold: 0.5
+  # threshold_objective: minimize_cost | minimize_false_negatives
+  threshold_objective: minimize_cost
+  threshold_grid:
+    start: 0.05
+    end: 0.95
+    steps: 91
+  calibration_bins: 10
+
+output:
+  predictions_csv: outputs/predictions.csv
+  metrics_json: outputs/metrics.json
+  feature_importance_json: outputs/feature_importance.json
+  model_bundle: outputs/model_bundle.joblib
