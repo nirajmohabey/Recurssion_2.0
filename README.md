@@ -1,8 +1,6 @@
-# Patient risk scoring and decision intelligence
+# Patient risk scoring
 
-## Executive summary
-
-This repository implements a **batch risk-scoring and prioritization workflow** for a small tabular heart-disease-style dataset (`heart.csv`). A stratified train/validation/test pipeline fits **standardized features**, trains **logistic regression** (baseline) and **random forest** (primary candidate), selects the better model by **validation ROC-AUC**, refits on **train+validation** (test never used for fitting or selection), then maps predicted probabilities to **low / medium / high** risk segments with **explicit recommended actions**.
+Compare logistic regression and random forest on `heart.csv`. The pipeline selects a model on the validation split and groups its predictions into three risk bands for this example dataset.
 
 This is a **portfolio-grade ML system layout** (config, modules, metrics, artifacts). It is **not** clinical-grade software and must not be used for real patient decisions.
 
