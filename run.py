@@ -21,8 +21,8 @@ if str(ROOT) not in sys.path:
 
 from decision_engine.risk_tiers import DecisionThresholds, apply_decisions, decision_distribution
 from evaluation.explainability import build_feature_importance_report, save_feature_importance
-from evaluation.metrics import build_metrics_report
-from models.train import refit_on_train_val, train_and_select
+from evaluation.metrics import build_metrics_report, optimize_classification_threshold
+from models.train import out_of_fold_probabilities, refit_on_train_val, train_and_select
 from pipeline.data_io import feature_matrix, load_dataset
 from pipeline.preprocess import Preprocessor
 from pipeline.split import stratified_train_val_test
@@ -33,9 +33,8 @@ def load_config(path: Path) -> dict:
         return yaml.safe_load(f)
 
 
-def main() -> None:
-    cfg_path = ROOT / "configs" / "default.yaml"
-    cfg = load_config(cfg_path)
+def main(cfg: dict | None = None) -> dict:
+    cfg = cfg or load_config(ROOT / "configs" / "default.yaml")
     rs = cfg["random_seed"]
     data_path = ROOT / cfg["data"]["path"]
     target_col = cfg["data"]["target_column"]
@@ -58,7 +57,6 @@ def main() -> None:
     preprocessor.fit(X_train)
     X_train_s = preprocessor.transform(X_train)
     X_val_s = preprocessor.transform(X_val)
-    X_test_s = preprocessor.transform(X_test)
 
     bundle, val_scores = train_and_select(
         X_train_s,
@@ -81,6 +79,23 @@ def main() -> None:
         cfg=cfg,
     )
 
+    # Freeze the classification threshold on development rows before scoring the test set.
+    ev = cfg.get("evaluation", {})
+    grid = ev.get("threshold_grid", {})
+    cost_fn = float(ev.get("cost_false_negative", 5.0))
+    cost_fp = float(ev.get("cost_false_positive", 1.0))
+    threshold_selection = optimize_classification_threshold(
+        y_tv.to_numpy(),
+        out_of_fold_probabilities(bundle.model_name, X_tv, y_tv, cfg),
+        cost_fn,
+        cost_fp,
+        ev.get("threshold_objective", "minimize_cost"),
+        float(grid.get("start", 0.05)),
+        float(grid.get("end", 0.95)),
+        int(grid.get("steps", 91)),
+    )
+    threshold_selection["selected_on"] = "out-of-fold predictions for train and validation rows"
+
     X_test_final = preprocessor_final.transform(X_test)
     y_proba = bundle_final.predict_proba_positive(X_test_final)
 
@@ -91,8 +106,6 @@ def main() -> None:
     decisions_full = apply_decisions(test_patient_ids, y_proba, thresholds)
     dist = decision_distribution(decisions_full)
 
-    ev = cfg.get("evaluation", {})
-    grid = ev.get("threshold_grid", {})
     report = build_metrics_report(
         y_true=y_test.to_numpy(),
         y_proba=y_proba,
@@ -100,13 +113,10 @@ def main() -> None:
         decision_distribution={k: int(v) for k, v in dist.items()},
         val_model_selection=val_scores,
         selected_model=bundle_final.model_name,
-        cost_false_negative=float(ev.get("cost_false_negative", 5.0)),
-        cost_false_positive=float(ev.get("cost_false_positive", 1.0)),
+        threshold_selection=threshold_selection,
+        cost_false_negative=cost_fn,
+        cost_false_positive=cost_fp,
         default_threshold=float(ev.get("default_threshold", 0.5)),
-        threshold_objective=ev.get("threshold_objective", "minimize_cost"),
-        threshold_grid_start=float(grid.get("start", 0.05)),
-        threshold_grid_end=float(grid.get("end", 0.95)),
-        threshold_grid_steps=int(grid.get("steps", 91)),
         calibration_bins=int(ev.get("calibration_bins", 10)),
     )
 
@@ -149,8 +159,9 @@ def main() -> None:
     print(f"Selected model: {bundle_final.model_name}")
     print(f"Test ROC-AUC: {report['model_performance']['roc_auc']:.4f}")
     print(f"Optimized classification threshold: {report['primary_classification_threshold']:.4f}")
-    print(f"Test FN rate (at optimized t): {report['clinical_risk_metrics']['false_negative_rate']:.4f}")
-    print(f"Test cost (at optimized t): {report['clinical_cost_metrics']['total_cost']:.2f}")
+    print(f"Test FN rate (at frozen t): {report['clinical_risk_metrics']['false_negative_rate']:.4f}")
+    print(f"Test cost (at frozen t): {report['clinical_cost_metrics']['total_cost']:.2f}")
+    return report
 
 
 if __name__ == "__main__":

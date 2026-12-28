@@ -45,7 +45,7 @@ def test_build_metrics_report_shape():
         decisions,
         cost_false_negative=5.0,
         cost_false_positive=1.0,
-        threshold_grid_steps=19,
+        threshold_selection={"optimal_threshold": 0.4},
     )
     assert "clinical_cost_metrics" in r
     assert "threshold_comparison" in r
@@ -54,4 +54,5 @@ def test_build_metrics_report_shape():
     assert "confidence_analysis" in r
     assert "calibration_check" in r
     assert "decision_quality_summary" in r
-    assert r["threshold_optimization"]["optimal_threshold"] is not None
+    assert r["primary_classification_threshold"] == 0.4
+    assert r["threshold_comparison"]["optimized"]["threshold"] == 0.4

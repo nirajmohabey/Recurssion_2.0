@@ -8,9 +8,13 @@ from typing import Any, Literal
 
 import joblib
 import numpy as np
+import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import StratifiedGroupKFold
+
+from pipeline.preprocess import Preprocessor
 
 
 ModelName = Literal["logistic_regression", "random_forest"]
@@ -93,6 +97,32 @@ def train_and_select(
     return bundle, scores
 
 
+def _make(model_name: ModelName, cfg: dict[str, Any]) -> LogisticRegression | RandomForestClassifier:
+    make = _make_lr if model_name == "logistic_regression" else _make_rf
+    return make(cfg, cfg["random_seed"])
+
+
+def out_of_fold_probabilities(
+    model_name: ModelName,
+    X: pd.DataFrame,
+    y: pd.Series,
+    cfg: dict[str, Any],
+    n_splits: int = 5,
+) -> np.ndarray:
+    """
+    Score every train+val row with a model that did not see it. Scaling is refitted in
+    each fold, and identical feature rows always share a fold.
+    """
+    groups = X.groupby(list(X.columns), sort=False, dropna=False).ngroup().to_numpy()
+    folds = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=cfg["random_seed"])
+    proba = np.full(len(X), np.nan)
+    for fit_idx, score_idx in folds.split(X, y, groups):
+        prep = Preprocessor().fit(X.iloc[fit_idx])
+        clf = _make(model_name, cfg).fit(prep.transform(X.iloc[fit_idx]), y.iloc[fit_idx])
+        proba[score_idx] = clf.predict_proba(prep.transform(X.iloc[score_idx]))[:, 1]
+    return proba
+
+
 def refit_on_train_val(
     bundle: ModelBundle,
     X_train_val: np.ndarray,
@@ -100,11 +130,7 @@ def refit_on_train_val(
     cfg: dict[str, Any],
 ) -> ModelBundle:
     """Refit the same model family on train+val for final artifact."""
-    rs = cfg["random_seed"]
-    if bundle.model_name == "logistic_regression":
-        clf = _make_lr(cfg, rs)
-    else:
-        clf = _make_rf(cfg, rs)
+    clf = _make(bundle.model_name, cfg)
     clf.fit(X_train_val, y_train_val)
     return ModelBundle(
         model_name=bundle.model_name,

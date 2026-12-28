@@ -109,7 +109,7 @@ def optimize_classification_threshold(
             best_t = float(t)
 
     return {
-        "optimal_threshold": best_t,
+        "optimal_threshold": round(best_t, 6),
         "objective": objective,
         "grid": {"start": grid_start, "end": grid_end, "num_steps": num_steps},
     }
@@ -245,43 +245,32 @@ def build_metrics_report(
     y_true: np.ndarray,
     y_proba: np.ndarray,
     decisions: pd.DataFrame,
+    threshold_selection: dict[str, Any],
     decision_distribution: dict[str, int] | None = None,
     val_model_selection: dict[str, float] | None = None,
     selected_model: str | None = None,
     cost_false_negative: float = 5.0,
     cost_false_positive: float = 1.0,
     default_threshold: float = 0.5,
-    threshold_objective: Objective = "minimize_cost",
-    threshold_grid_start: float = 0.05,
-    threshold_grid_end: float = 0.95,
-    threshold_grid_steps: int = 91,
     calibration_bins: int = 10,
 ) -> dict[str, Any]:
     """
     Full report: optimized classification threshold (primary), comparison to 0.5,
     cost metrics, risk mix, confidence bands, calibration, decision-quality view.
+
+    threshold_selection is the frozen result of optimize_classification_threshold on
+    development predictions. This function never chooses a threshold from y_true.
     """
     y_true = np.asarray(y_true).astype(int)
     y_proba = np.asarray(y_proba, dtype=float)
 
-    opt = optimize_classification_threshold(
-        y_true,
-        y_proba,
-        cost_false_negative,
-        cost_false_positive,
-        threshold_objective,
-        threshold_grid_start,
-        threshold_grid_end,
-        threshold_grid_steps,
-    )
-    t_star = round(float(opt["optimal_threshold"]), 6)
-    opt = {**opt, "optimal_threshold": t_star}
+    t_star = float(threshold_selection["optimal_threshold"])
 
     y_pred_primary = (y_proba >= t_star).astype(int)
 
     report: dict[str, Any] = {
         "primary_classification_threshold": t_star,
-        "threshold_optimization": opt,
+        "threshold_optimization": threshold_selection,
         "model_performance": {
             "accuracy": float(accuracy_score(y_true, y_pred_primary)),
             "precision_macro": float(precision_score(y_true, y_pred_primary, average="macro", zero_division=0)),

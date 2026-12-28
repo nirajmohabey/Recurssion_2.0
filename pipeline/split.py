@@ -35,6 +35,27 @@ def stratified_train_val_test(
         stratify=y_tv,
         random_state=random_state,
     )
-    train_df = df.loc[train_idx]
-    val_df = df.loc[val_idx]
-    return train_df, val_df, test_df
+    return _keep_duplicates_together(df, df.loc[train_idx], df.loc[val_idx], test_df)
+
+
+def _keep_duplicates_together(
+    df: pd.DataFrame, train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """
+    Identical records may be one patient entered twice, and nothing in the data says
+    otherwise. Rows are kept, but a duplicate set that crosses splits moves to training.
+    """
+    columns = [c for c in df.columns if c != "patient_id"]
+    group = df.groupby(columns, sort=False, dropna=False).ngroup()
+    side = pd.Series("train", index=df.index)
+    side[val_df.index] = "val"
+    side[test_df.index] = "test"
+    crossing = side.groupby(group).transform("nunique") > 1
+    moved = side.index[crossing & (side != "train")]
+    if moved.empty:
+        return train_df, val_df, test_df
+    return (
+        df.loc[train_df.index.append(moved)],
+        val_df.drop(moved, errors="ignore"),
+        test_df.drop(moved, errors="ignore"),
+    )

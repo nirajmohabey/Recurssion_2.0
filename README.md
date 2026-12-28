@@ -22,7 +22,10 @@ configs/default.yaml
   train LR + RF on train; pick by val ROC-AUC; refit winner on train+val (models/train.py)
        |
        v
-  test metrics: cost-sensitive threshold scan, calibration, confidence (evaluation/metrics.py)
+  freeze cost-sensitive threshold on out-of-fold train+val scores
+       |
+       v
+  test metrics at the frozen threshold, calibration, confidence (evaluation/metrics.py)
        |
        v
   probability -> risk_segment + recommended_action (decision_engine/risk_tiers.py)
@@ -53,7 +56,7 @@ Thresholds are **configuration only** (see `configs/default.yaml`), not learned 
 A **false negative** misses someone who truly has the condition: downstream harm can dominate when the event is serious and follow-up is valuable. A **false positive** triggers extra work and anxiety but is often reversible. This is not universal (over-treatment has real cost); here the system encodes an **asymmetric cost model** so evaluation matches that stance: `evaluation.cost_false_negative` is typically set **higher** than `evaluation.cost_false_positive` in `configs/default.yaml`.
 
 **How the classification threshold affects decisions.**  
-Operational **segments** (`low_risk` / `medium_risk` / `high_risk`) still come from fixed probability cutoffs in `decision.*`. Separately, for **metrics and threshold comparison**, the code scans `y_pred = (proba >= t)` over a grid and picks `t*` either to **minimize total cost** (`FN * c_FN + FP * c_FP`) or to **minimize false negatives** (then FP, then tie-break toward 0.5). Top-level **`model_performance`**, **`clinical_risk_metrics`**, and **`clinical_cost_metrics`** in `metrics.json` use **`t*`** so the reported headline metrics align with that objective. **`threshold_comparison`** keeps the same blocks at **default `t = 0.5`** vs **`t*`** so you can see what changes when you prioritize cost or recall.
+Operational **segments** (`low_risk` / `medium_risk` / `high_risk`) still come from fixed probability cutoffs in `decision.*`. Separately, for **metrics and threshold comparison**, the code scans `y_pred = (proba >= t)` over a grid and picks `t*` either to **minimize total cost** (`FN * c_FN + FP * c_FP`) or to **minimize false negatives** (then FP, then tie-break toward 0.5). The scan uses **out-of-fold predictions on the train and validation rows** and is frozen before the test set is scored, so test labels cannot influence `t*`. Top-level **`model_performance`**, **`clinical_risk_metrics`**, and **`clinical_cost_metrics`** in `metrics.json` use **`t*`** so the reported headline metrics align with that objective. **`threshold_comparison`** keeps the same blocks at **default `t = 0.5`** vs **`t*`** so you can see what changes when you prioritize cost or recall.
 
 **Decision-quality summary (segment view).**  
 `decision_quality_summary` links the **high_risk** bucket to labels: recall of true positives placed in `high_risk`, counts of true positives **not** escalated to `high_risk`, and false positives inside `high_risk`.
@@ -62,7 +65,7 @@ Operational **segments** (`low_risk` / `medium_risk` / `high_risk`) still come f
 
 `outputs/metrics.json` includes:
 
-- **Model performance:** accuracy, precision/recall/F1 (macro and positive class), ROC-AUC on the **held-out test** set — computed at the **optimized classification threshold** `primary_classification_threshold`.
+- **Model performance:** accuracy, precision/recall/F1 (macro and positive class), ROC-AUC on the **held-out test** set — computed at the **frozen classification threshold** `primary_classification_threshold`.
 - **`clinical_risk_metrics`:** recall for the positive class, **false negative rate**, confusion counts, FPR.
 - **`clinical_cost_metrics`:** `cost_false_negative`, `cost_false_positive`, **`total_cost`**, **`cost_per_patient`** (linear cost on FN/FP only).
 - **`threshold_optimization`:** `optimal_threshold`, objective name, and scan grid metadata.
@@ -73,6 +76,10 @@ Operational **segments** (`low_risk` / `medium_risk` / `high_risk`) still come f
 - **`decision_distribution`:** counts of patients per `risk_segment` on the test split.
 - **`decision_quality_summary`:** recall into `high_risk` for true positives, FN missing `high_risk`, FP inside `high_risk`.
 - **`validation_model_selection`:** validation ROC-AUC for both models before selection.
+
+**Bundled-data result (61 test rows, seed 42).** The frozen threshold is 0.18: no missed positives, 18 false positives, cost 18. The default 0.5 costs 15 on the same rows, so the tuned threshold did not beat it here. Earlier output reported a cost of 13 because the threshold was chosen on the test labels. With this few rows, differences of this size are noise.
+
+**Duplicates:** the file has one pair of identical records (rows 163 and 164, zero-based) and no patient identifiers, so the pair may or may not be one patient. Both rows are kept, and identical records are never placed in different splits or folds.
 
 **Explainability:** `outputs/feature_importance.json` holds **Random Forest Gini importances** when that model wins, or **absolute logistic coefficients** when logistic regression wins.
 
@@ -93,7 +100,7 @@ Operational **segments** (`low_risk` / `medium_risk` / `high_risk`) still come f
 | `decision_engine/` | Probability → risk score, segments, actions |
 | `evaluation/` | Metrics report + simple explainability export |
 | `run.py` | Single entrypoint |
-| `tests/` | Schema, decisions, split disjointness |
+| `tests/` | Schema, decisions, split disjointness, threshold isolation |
 | `notebooks/` | Legacy exploratory notebook (historical only) |
 | `outputs/` | Generated artifacts (gitignored by default) |
 
