@@ -39,7 +39,7 @@ def main(cfg: dict | None = None) -> dict:
     data_path = ROOT / cfg["data"]["path"]
     target_col = cfg["data"]["target_column"]
 
-    df = load_dataset(data_path)
+    df = load_dataset(data_path, healthy_label=int(cfg["data"].get("healthy_label", 1)))
     train_df, val_df, test_df = stratified_train_val_test(
         df,
         target_column=target_col,

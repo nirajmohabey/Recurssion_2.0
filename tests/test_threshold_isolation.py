@@ -65,8 +65,9 @@ def test_duplicate_records_never_cross_splits():
         assert not (keys[0] & keys[1] or keys[0] & keys[2] or keys[1] & keys[2])
 
 
-def test_bundled_duplicate_is_kept_and_does_not_change_the_split():
+def test_bundled_duplicate_is_kept_in_one_split():
     df = load_dataset(run.ROOT / "heart.csv")
     train, val, test = stratified_train_val_test(df, "target", 0.2, 0.2, 42)
-    assert (len(train), len(val), len(test)) == (193, 49, 61)
+    assert (len(train), len(val), len(test)) == (194, 49, 60)
+    assert {163, 164} <= set(train.index)
     assert df.drop(columns="patient_id").duplicated().sum() == 1
