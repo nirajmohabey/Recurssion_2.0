@@ -24,7 +24,7 @@ Objective = Literal["minimize_cost", "minimize_false_negatives"]
 
 def clinical_risk_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
     """
-    Focus on the positive class (target=1) as 'high clinical risk' proxy.
+    The positive class (1) is heart disease. pipeline/data_io.py converts the source labels.
     false_negative_rate: among actual positives, fraction missed (1 - recall).
     """
     y_true = np.asarray(y_true).astype(int)

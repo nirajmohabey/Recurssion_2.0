@@ -42,7 +42,7 @@ python run.py
 
 ## Decision logic
 
-| Risk segment   | Condition (probability of positive class) | Recommended action   |
+| Risk segment   | Condition (probability of heart disease)  | Recommended action   |
 |----------------|-------------------------------------------|------------------------|
 | `low_risk`     | below `decision.low_risk_max_probability` | `no_action`            |
 | `medium_risk`  | between low and medium thresholds         | `monitor`              |
@@ -77,7 +77,9 @@ Operational **segments** (`low_risk` / `medium_risk` / `high_risk`) still come f
 - **`decision_quality_summary`:** recall into `high_risk` for true positives, FN missing `high_risk`, FP inside `high_risk`.
 - **`validation_model_selection`:** validation ROC-AUC for both models before selection.
 
-**Bundled-data result (61 test rows, seed 42).** The frozen threshold is 0.18: no missed positives, 18 false positives, cost 18. The default 0.5 costs 15 on the same rows, so the tuned threshold did not beat it here. Earlier output reported a cost of 13 because the threshold was chosen on the test labels. With this few rows, differences of this size are noise.
+**Bundled-data result (60 test rows, seed 42).** Random forest, ROC-AUC 0.910. The frozen threshold is 0.32: 3 missed patients, 9 false positives, cost 24. The default 0.5 misses 7 and costs 39 on the same rows. With this few rows, differences of this size are still uncertain.
+
+**Label direction:** `heart.csv` is the 303-row Kaggle copy of the Cleveland data. Its `target` is reversed: 1 marks patients without significant narrowing. In the file, `target = 1` rows have fewer blocked vessels (`ca` 0.36 against 1.17), less exercise angina and a higher peak heart rate. `pipeline/data_io.py` converts the label on load, so 1 means heart disease everywhere after that. Earlier versions skipped this step and marked healthier patients as `high_risk`. For a file that already uses 1 for disease, set `data.healthy_label: 0`.
 
 **Duplicates:** the file has one pair of identical records (rows 163 and 164, zero-based) and no patient identifiers, so the pair may or may not be one patient. Both rows are kept, and identical records are never placed in different splits or folds.
 
